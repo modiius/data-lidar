@@ -1,0 +1,10 @@
+__pycache__/
+*.egg-info/
+build/
+dist/
+.venv/
+.ipynb_checkpoints/
+.pytest_cache/
+*.npz
+*.ply
+*.zip

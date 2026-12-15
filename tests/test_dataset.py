@@ -1,0 +1,90 @@
+import numpy as np
+import pytest
+import torch
+from torch.utils.data import DataLoader
+
+import data_lidar as dl
+
+
+@pytest.fixture
+def folder(tmp_path):
+    """Two tiles of 200 x 150 m. Label 1 is rare, and date 1 is empty where x > 120."""
+    rng = np.random.default_rng(0)
+    for name in ("a", "b"):
+        coord = rng.uniform(0, [200, 150, 10], (5000, 3)).astype("f4")
+        coord_t1 = rng.uniform(0, [120, 150, 10], (4000, 3)).astype("f4")
+        np.savez(tmp_path / f"{name}.npz", coord=coord, coord_t1=coord_t1,
+                 segment=(coord[:, 0] > 180).astype("i1"), segment_t1=np.full(4000, -1, "i1"),
+                 label_names=["unchanged", "changed"])
+    return tmp_path
+
+
+def test_test_cylinders_are_complete_and_aligned(folder):
+    test = dl.TestCylinders(folder / "a.npz", radius=50, step=25)
+    tile = np.load(folder / "a.npz")
+    votes = np.zeros(5000)
+    for centre, sample in zip(test.centres, test):
+        index = sample["index"].numpy()
+        votes[index] += 1
+        inside = np.linalg.norm(tile["coord"][:, :2] - centre, axis=1) <= 50
+        inside_t1 = np.linalg.norm(tile["coord_t1"][:, :2] - centre, axis=1) <= 50
+        assert np.array_equal(np.sort(index), np.flatnonzero(inside))
+        assert len(sample["coord_t1"]) == inside_t1.sum()
+        assert np.array_equal(sample["segment"], tile["segment"][index])
+        # both dates are shifted by the same vector, and their joint minimum is 0
+        shift = tile["coord"][index] - sample["coord"].numpy()
+        assert np.allclose(shift, np.minimum(tile["coord"][inside].min(0), tile["coord_t1"][inside_t1].min(0)), atol=1e-4)
+        assert torch.equal(torch.cat([sample["coord"], sample["coord_t1"]]).min(0).values, torch.zeros(3))
+    near_date1 = tile["coord"][:, 0] < 120
+    assert (votes[near_date1] > 0).all()
+
+
+def test_step_too_large(folder):
+    with pytest.raises(ValueError):
+        dl.TestCylinders(folder / "a.npz", radius=50, step=71)
+
+
+def test_collate(folder):
+    test = dl.TestCylinders(folder / "a.npz")
+    batch = next(iter(DataLoader(test, batch_size=4, collate_fn=dl.collate)))
+    n, n_t1 = batch["offset"][-1], batch["offset_t1"][-1]
+    assert {key: (tuple(value.shape), value.dtype) for key, value in batch.items()} == {
+        "coord": ((n, 3), torch.float32), "coord_t1": ((n_t1, 3), torch.float32),
+        "feat": ((n, 1), torch.float32), "feat_t1": ((n_t1, 1), torch.float32),
+        "segment": ((n,), torch.int64), "index": ((n,), torch.int64),
+        "offset": ((4,), torch.int64), "offset_t1": ((4,), torch.int64)}
+    start, end = batch["offset"][1], batch["offset"][2]
+    assert torch.equal(batch["coord"][start:end], test[2]["coord"])
+
+
+def test_train_cylinders_random_numbers(folder):
+    def two_epochs(seed, workers):
+        torch.manual_seed(seed)
+        train = dl.TrainCylinders(folder, samples=12)
+        loader = DataLoader(train, batch_size=1, collate_fn=dl.collate, num_workers=workers)
+        return [[batch["index"].tolist() for batch in loader] for _ in range(2)]
+
+    for workers in (0, 2):
+        first, second = two_epochs(seed=0, workers=workers)
+        # new samples in every worker and epoch (two equal draws can happen by chance)
+        assert len({str(sample) for sample in first + second}) >= 22
+        assert two_epochs(seed=0, workers=workers) == [first, second]
+        assert two_epochs(seed=1, workers=workers) != [first, second]
+
+
+def test_train_cylinders_classes_and_empty_date1(folder):
+    train = dl.TrainCylinders(folder, samples=600, radius=20)
+    count = np.bincount(train.candidates[:, 2].astype(int))
+    assert np.allclose(train.class_weights, np.sqrt(count.mean() / count))
+    samples = list(train)
+    assert any(len(sample["coord_t1"]) == 0 for sample in samples)
+    assert dl.collate(samples)["offset_t1"][-1] == sum(len(sample["coord_t1"]) for sample in samples)
+
+
+def test_download(monkeypatch, tmp_path):
+    huggingface_hub = pytest.importorskip("huggingface_hub")
+    calls = []
+    monkeypatch.setattr(huggingface_hub, "snapshot_download",
+                        lambda repo, repo_type: calls.append((repo, repo_type)) or str(tmp_path))
+    assert dl.download("klagenfurt") == tmp_path
+    assert calls == [(f"{dl.dataset.HF_USER}/klagenfurt-1m-tiles", "dataset")]

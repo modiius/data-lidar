@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "data-lidar"
+version = "0.1.0"
+description = "Pairs of airborne LiDAR point clouds (Urb3DCD-V2 and Klagenfurt) for change detection, ready for PyTorch"
+readme = "README.md"
+license = "MIT AND BSD-3-Clause"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = ["numpy", "scipy", "torch", "huggingface_hub"]
+
+[project.optional-dependencies]
+examples = ["matplotlib", "jupyter"]
+test = ["pytest"]
