@@ -14,7 +14,6 @@ So a model can be trained on simulated data and tested on real data.
 
 ```bash
 pip install "git+https://github.com/modiius/data-lidar.git"
-pip install "data-lidar[examples] @ git+https://github.com/modiius/data-lidar.git"   # with what the notebooks need
 ```
 
 ## Use
@@ -36,7 +35,7 @@ for batch in DataLoader(train, batch_size=4, collate_fn=collate):
   first to repeat a run. There is **no data augmentation**; the original code rotates and jitters the cylinders, so add that
   in your training code if you want it.
 - With `num_workers` above 0, put the code of a script under `if __name__ == "__main__":`.
-- The notebooks in `examples/` download everything and show one sample of each dataset.
+- The notebooks in `examples/` install the package, download everything and show one sample of each dataset.
 
 Test cylinders overlap, so a point gets several predictions. `index` adds them up per point of the tile
 (log-probabilities, as in the original code):
