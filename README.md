@@ -35,7 +35,9 @@ for batch in DataLoader(train, batch_size=4, collate_fn=collate):
   first to repeat a run. There is **no data augmentation**; the original code rotates and jitters the cylinders, so add that
   in your training code if you want it.
 - With `num_workers` above 0, put the code of a script under `if __name__ == "__main__":`.
-- The notebooks in `examples/` install the package, download everything and show one sample of each dataset.
+- The notebooks in `examples/` install the package and run as they are, also in the browser:
+  - `01_download.ipynb` downloads both datasets and lists the tiles. [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/modiius/data-lidar/blob/main/examples/01_download.ipynb)
+  - `02_visualise.ipynb` shows one sample of each dataset. [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/modiius/data-lidar/blob/main/examples/02_visualise.ipynb)
 
 Test cylinders overlap, so a point gets several predictions. `index` adds them up per point of the tile
 (log-probabilities, as in the original code):
