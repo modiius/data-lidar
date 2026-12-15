@@ -18,6 +18,7 @@ How Claude Code checked its work:
   the 6 change classes on the Urb3DCD-V2 test tiles (1 m points). Published: 80.12 %, mean of 3 runs.
 - The line numbers in the links to the original code were compared with the original files.
 - In a fresh environment, the package was installed, both datasets were downloaded from Hugging Face (identical to the
-  uploaded tiles, byte for byte) and both notebooks were run.
+  uploaded tiles, byte for byte) and all notebooks were run.
+- The C2C notebook gives the same scores as an earlier separate script (added IoU 0.442 Urb3DCD, 0.321 Klagenfurt).
 
 Not checked: training a model with this package.

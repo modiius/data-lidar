@@ -38,6 +38,7 @@ for batch in DataLoader(train, batch_size=4, collate_fn=collate):
 - The notebooks in `examples/` install the package and run as they are, also in the browser:
   - `01_download.ipynb` downloads both datasets and lists the tiles. [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/modiius/data-lidar/blob/main/examples/01_download.ipynb)
   - `02_visualise.ipynb` shows one sample of each dataset. [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/modiius/data-lidar/blob/main/examples/02_visualise.ipynb)
+  - `03_c2c_baseline.ipynb` scores a simple baseline on both datasets and shows how to score your own model. [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/modiius/data-lidar/blob/main/examples/03_c2c_baseline.ipynb)
 
 Test cylinders overlap, so a point gets several predictions. `index` adds them up per point of the tile
 (log-probabilities, as in the original code):
