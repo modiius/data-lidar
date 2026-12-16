@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from scipy.spatial import cKDTree
-from torch.utils.data import Dataset
+from torch.utils.data import DataLoader, Dataset
 
 HF_USER = "modyybiick"
 REPOS = {"urb3dcd_v2": "urb3dcd-v2-1m-tiles", "klagenfurt": "klagenfurt-1m-tiles"}
@@ -120,3 +120,52 @@ def collate(samples):
     batch["offset"] = torch.tensor([len(sample["coord"]) for sample in samples]).cumsum(0)
     batch["offset_t1"] = torch.tensor([len(sample["coord_t1"]) for sample in samples]).cumsum(0)
     return batch
+
+
+# Adapted from https://github.com/IdeGelis/torch-points3d-SiameseKPConv/blob/d8f6d3b485ae37a8315b410c4a207188eb34029c/torch_points3d/metrics/urb3DCD_tracker.py#L60-L82
+# and https://github.com/IdeGelis/torch-points3d-SiameseKPConv/blob/d8f6d3b485ae37a8315b410c4a207188eb34029c/torch_points3d/metrics/urb3DCD_tracker.py#L98-L101
+# Changed: a plain function; applies log_softmax itself, so the model can return raw scores.
+@torch.no_grad()
+def predict(
+    model: torch.nn.Module,
+    test: TestCylinders,
+    n_classes: int,
+    batch_size: int = 4,
+    device: str | torch.device = "cpu",
+) -> torch.Tensor:
+    """Predict one label for every date-2 point of a tile.
+
+    The test cylinders overlap, so the model sees most points several times. Its log-probabilities are added up per
+    point, and the label with the highest sum wins.
+
+    Args:
+        model: Called as ``model(batch)`` with a batch from `collate`. Must return one row of scores per date-2 point,
+            in the order of ``batch["coord"]``: a tensor of shape (N, n_classes), raw scores or log-probabilities.
+            It is moved to `device` and left in evaluation mode, so call ``model.train()`` before training on.
+        test: The cylinders of one tile.
+        n_classes: Number of labels the model predicts. This depends on the data it was trained on, not on the tile:
+            7 for a model trained on Urb3DCD, also when it is tested on Klagenfurt.
+        batch_size: Number of cylinders per batch. Affects speed and memory, not the result.
+        device: Where the model runs, for example "cuda".
+
+    Returns:
+        The predicted labels on the CPU: int64, shape (number of date-2 points in the tile,), in the same order as
+        ``test.tile["segment"]``. A point that is in no cylinder (no date-1 points around it) gets label 0.
+
+    Raises:
+        ValueError: If the model returns a tensor of the wrong shape.
+
+    Example:
+        >>> test = TestCylinders(root / "Test" / "LyonS.npz")
+        >>> prediction = predict(model, test, n_classes=7, device="cuda")
+        >>> accuracy = (prediction.numpy() == test.tile["segment"]).mean()
+    """
+    model.to(device).eval()
+    votes = torch.zeros(len(test.tile["coord"]), n_classes)
+    for batch in DataLoader(test, batch_size=batch_size, collate_fn=collate):
+        scores = model({key: value.to(device) for key, value in batch.items()})
+        if scores.shape != (len(batch["coord"]), n_classes):
+            raise ValueError(f"the model returned shape {tuple(scores.shape)}, "
+                             f"expected {(len(batch['coord']), n_classes)}: one row per date-2 point")
+        votes.index_add_(0, batch["index"], scores.log_softmax(dim=1).cpu())
+    return votes.argmax(dim=1)

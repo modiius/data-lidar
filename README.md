@@ -20,7 +20,7 @@ pip install "git+https://github.com/modiius/data-lidar.git"
 
 ```python
 from torch.utils.data import DataLoader
-from data_lidar import download, TestCylinders, TrainCylinders, collate
+from data_lidar import download, TestCylinders, TrainCylinders, collate, predict
 
 root = download("urb3dcd_v2")                                  # or any local folder of tiles
 train = TrainCylinders(root / "Train", samples=6000)           # random cylinders, 6000 per epoch
@@ -39,16 +39,17 @@ for batch in DataLoader(train, batch_size=4, collate_fn=collate):
   - `01_download.ipynb` downloads both datasets and lists the tiles. [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/modiius/data-lidar/blob/main/examples/01_download.ipynb)
   - `02_visualise.ipynb` shows one sample of each dataset. [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/modiius/data-lidar/blob/main/examples/02_visualise.ipynb)
   - `03_c2c_baseline.ipynb` scores a simple baseline on both datasets and shows how to score your own model. [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/modiius/data-lidar/blob/main/examples/03_c2c_baseline.ipynb)
+  - `05_predict.ipynb` shows with a dummy model how to test your own model with `predict`. [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/modiius/data-lidar/blob/main/examples/05_predict.ipynb)
 
-Test cylinders overlap, so a point gets several predictions. `index` adds them up per point of the tile
-(log-probabilities, as in the original code):
+Test cylinders overlap, so a point gets several predictions. `predict` adds them up (log-probabilities, as in the
+original code) and returns one label per date-2 point of the tile:
 
 ```python
-votes = torch.zeros(len(test.tile["coord"]), n_classes)
-for batch in DataLoader(test, batch_size=4, collate_fn=collate):
-    votes.index_add_(0, batch["index"], model(batch).log_softmax(dim=1))
-prediction = votes.argmax(dim=1)                               # compare with test.tile["segment"]
+prediction = predict(model, test, n_classes=7, device="cuda")  # compare with test.tile["segment"]
 ```
+
+The model gets a batch (see below) and must return one row of scores per date-2 point: shape (N, n_classes).
+`n_classes` belongs to the training data: 7 for a model trained on Urb3DCD, also when you test it on Klagenfurt.
 
 The two datasets have different labels. What they share is "this date-2 point was not there at date 1".
 `ADDED` lists the labels that mean this: `{"urb3dcd_v2": [1, 3, 4, 6], "klagenfurt": [1]}`.
@@ -123,6 +124,7 @@ built on Torch-Points3D. Links to the exact lines are above each function.
 | `load_tile`, `cut_cylinder` | adapted from the original `_load_save`, `_get_tree`, `CylinderSampling` and `Pair.normalise` |
 | `TestCylinders` | adapted from the original `_prepare_centers` and `get`; the regular 2D lattice of centres is new |
 | `TrainCylinders` | adapted from the original `_prepare_centers` and `_get_random`; random numbers from torch |
+| `predict` | adapted from the voting in the original `Urb3DCDTracker` |
 | `density` and the thinning, Klagenfurt tiles, tile format, `collate`, `download` | new |
 
 ## Licences

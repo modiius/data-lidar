@@ -88,3 +88,39 @@ def test_download(monkeypatch, tmp_path):
                         lambda repo, repo_type: calls.append((repo, repo_type)) or str(tmp_path))
     assert dl.download("klagenfurt") == tmp_path
     assert calls == [(f"{dl.dataset.HF_USER}/klagenfurt-1m-tiles", "dataset")]
+
+
+class SmallModel(torch.nn.Module):
+    """Scores depend on the position in the cylinder, so overlapping cylinders disagree. Dropout only acts in training."""
+
+    def __init__(self, n_classes=3):
+        super().__init__()
+        self.layers = torch.nn.Sequential(torch.nn.Linear(3, 16), torch.nn.Tanh(), torch.nn.Dropout(0.5),
+                                          torch.nn.Linear(16, n_classes))
+
+    def forward(self, batch):
+        return self.layers(batch["coord"] / 10)
+
+
+def test_predict_adds_up_overlapping_cylinders(folder):
+    torch.manual_seed(0)
+    model, test = SmallModel(), dl.TestCylinders(folder / "a.npz")
+    prediction = dl.predict(model, test, n_classes=3)
+
+    votes, single = np.zeros((5000, 3)), set()
+    for sample in test:  # the same by hand, one cylinder and one point at a time
+        probability = torch.softmax(model(sample), dim=1).detach().double().numpy()
+        for point, row in zip(sample["index"].tolist(), probability):
+            votes[point] += np.log(row)
+            single.add((point, int(row.argmax())))
+    assert np.array_equal(prediction, votes.argmax(axis=1))
+    assert len(single) > (votes[:, 0] != 0).sum()  # some points did get different labels in different cylinders
+    assert (prediction[votes[:, 0] == 0] == 0).all() and (votes[:, 0] == 0).any()  # points in no cylinder
+    assert prediction.dtype == torch.int64 and not prediction.requires_grad
+    assert torch.equal(prediction, dl.predict(model.train(), test, n_classes=3, batch_size=7))
+
+
+def test_predict_wrong_shape(folder):
+    test = dl.TestCylinders(folder / "a.npz")
+    with pytest.raises(ValueError, match="one row per date-2 point"):
+        dl.predict(SmallModel(n_classes=2), test, n_classes=3)

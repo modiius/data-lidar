@@ -16,6 +16,7 @@ How Claude Code checked its work:
   (3,000 cylinders). Workers and epochs do not repeat each other's samples, and the same seed gives the same samples.
 - Siamese KPConv with the original trained weights, fed only by this package (step 25 m), scores 80.3 % mean IoU over
   the 6 change classes on the Urb3DCD-V2 test tiles (1 m points). Published: 80.12 %, mean of 3 runs.
+- `predict` gives the same labels as adding up the predictions one point at a time (in `tests/`).
 - The line numbers in the links to the original code were compared with the original files.
 - In a fresh environment, the package was installed, both datasets were downloaded from Hugging Face (identical to the
   uploaded tiles, byte for byte) and all notebooks were run.
