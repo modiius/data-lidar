@@ -39,7 +39,7 @@ for batch in DataLoader(train, batch_size=4, collate_fn=collate):
   - `01_download.ipynb` downloads both datasets and lists the tiles. [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/modiius/data-lidar/blob/main/examples/01_download.ipynb)
   - `02_visualise.ipynb` shows one sample of each dataset. [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/modiius/data-lidar/blob/main/examples/02_visualise.ipynb)
   - `03_c2c_baseline.ipynb` scores a simple baseline on both datasets and shows how to score your own model. [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/modiius/data-lidar/blob/main/examples/03_c2c_baseline.ipynb)
-  - `05_predict.ipynb` shows with a dummy model how to test your own model with `predict`. [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/modiius/data-lidar/blob/main/examples/05_predict.ipynb)
+  - `04_predict.ipynb` shows with a dummy model how to test your own model with `predict`. [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/modiius/data-lidar/blob/main/examples/04_predict.ipynb)
 
 Test cylinders overlap, so a point gets several predictions. `predict` adds them up (log-probabilities, as in the
 original code) and returns one label per date-2 point of the tile:
