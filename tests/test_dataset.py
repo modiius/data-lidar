@@ -167,13 +167,9 @@ def test_train_cylinders_augment_jitter_min_points_and_loss_weights(tmp_path):
         assert s["coord"].dtype == torch.float32 and s["coord_t1"].dtype == torch.float32
         assert len(s["feat"]) == len(s["coord"]) and len(s["segment"]) == len(s["coord"])
         assert len(s["feat_t1"]) == len(s["coord_t1"])
-        # After joint-min shift + jitter + optional dropout, min cannot go below -jitter_clip
+        # Re-normalised after augmentation (matching pair_cyl.data_augment(); pair_cyl.normalise()), so joint min is 0
         joint_min = torch.cat([s["coord"], s["coord_t1"]], dim=0).min(dim=0).values
-        assert (joint_min >= -0.051).all()
-
-    # Without jitter/dropout, geometric augs re-normalise joint min back to exact 0
-    geom_only = dl.augment_cylinder(samples[0], jitter_std=0.0, point_dropout=0.0)
-    assert torch.allclose(torch.cat([geom_only["coord"], geom_only["coord_t1"]], dim=0).min(dim=0).values, torch.zeros(3), atol=1e-5)
+        assert torch.allclose(joint_min, torch.zeros(3), atol=1e-5)
 
     # Deterministic across workers with same torch seed
     def run_once(seed):

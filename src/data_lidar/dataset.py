@@ -58,12 +58,12 @@ def cut_cylinder(tile, centre, radius):
 def augment_cylinder(
     sample,
     random_z_rotation=True,
-    random_flip=True,
-    scale_range=(0.95, 1.05),
+    random_flip=False,
+    scale_range=None,
     jitter_std=0.01,
     jitter_clip=0.05,
-    point_dropout=0.05,
-    min_points=16,
+    point_dropout=0.0,
+    min_points=1,
 ):
     """Apply paired geometric & point-level augmentations to one cylinder sample using torch RNG."""
     p2 = sample["coord"].clone()
@@ -93,15 +93,6 @@ def augment_cylinder(
         p2 = p2 * s
         p1 = p1 * s
 
-    # Re-normalise jointly so both dates stay aligned and start at 0 (safe when date 1 is empty)
-    both = torch.cat([p2, p1], dim=0)
-    if len(both) > 0:
-        low = both.min(dim=0).values
-        if len(p2) > 0:
-            p2 = p2 - low
-        if len(p1) > 0:
-            p1 = p1 - low
-
     if jitter_std > 0:
         if len(p1) > 0:
             p1 = p1 + (torch.randn_like(p1) * jitter_std).clamp(-jitter_clip, jitter_clip)
@@ -121,6 +112,15 @@ def augment_cylinder(
                 p2 = p2[m2]
                 seg = seg[m2]
                 idx = idx[m2]
+
+    # Re-normalise jointly after augmentation (matches Iris's pair_cyl.data_augment(); pair_cyl.normalise())
+    both = torch.cat([p2, p1], dim=0)
+    if len(both) > 0:
+        low = both.min(dim=0).values
+        if len(p2) > 0:
+            p2 = p2 - low
+        if len(p1) > 0:
+            p1 = p1 - low
 
     return {
         "coord": p2,
@@ -184,11 +184,11 @@ class TrainCylinders(Dataset):
         min_points=0,
         augment=False,
         random_z_rotation=True,
-        random_flip=True,
-        scale_range=(0.95, 1.05),
+        random_flip=False,
+        scale_range=None,
         jitter_std=0.01,
         jitter_clip=0.05,
-        point_dropout=0.05,
+        point_dropout=0.0,
     ):
         # imported here because "python -m data_lidar.prepare" would otherwise load prepare twice
         from .prepare import grid_subsample
