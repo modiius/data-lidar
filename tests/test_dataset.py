@@ -124,3 +124,86 @@ def test_predict_wrong_shape(folder):
     test = dl.TestCylinders(folder / "a.npz")
     with pytest.raises(ValueError, match="one row per date-2 point"):
         dl.predict(SmallModel(n_classes=2), test, n_classes=3)
+
+
+def test_train_cylinders_augment_jitter_min_points_and_loss_weights(tmp_path):
+    rng = np.random.default_rng(0)
+    for name in ("a", "b"):
+        coord = rng.uniform(0, [200, 150, 10], (5000, 3)).astype("f4")
+        # Date 1 overlaps almost all of Date 2, with a small edge strip missing to exercise min_points retries
+        coord_t1 = rng.uniform(0, [180, 150, 10], (4500, 3)).astype("f4")
+        np.savez(
+            tmp_path / f"{name}.npz",
+            coord=coord,
+            coord_t1=coord_t1,
+            segment=(coord[:, 0] > 165).astype("i1"),
+            segment_t1=np.full(4500, -1, "i1"),
+            label_names=["unchanged", "changed"],
+        )
+
+    torch.manual_seed(0)
+    train = dl.TrainCylinders(
+        tmp_path,
+        samples=40,
+        radius=50,
+        center_jitter=5.0,
+        min_points=16,
+        augment=True,
+        random_z_rotation=True,
+        random_flip=True,
+        scale_range=(0.95, 1.05),
+        jitter_std=0.01,
+        jitter_clip=0.05,
+        point_dropout=0.05,
+    )
+    w = train.loss_weights(num_classes=2)
+    assert w.shape == (2,) and w.dtype == torch.float32
+    assert np.isclose(w.mean().item(), 1.0, atol=1e-5)
+    assert w[1] > w[0]  # rare class 1 gets higher weight
+
+    samples = [train[i] for i in range(len(train))]
+    for s in samples:
+        assert len(s["coord"]) >= 16 and len(s["coord_t1"]) >= 16
+        assert s["coord"].dtype == torch.float32 and s["coord_t1"].dtype == torch.float32
+        assert len(s["feat"]) == len(s["coord"]) and len(s["segment"]) == len(s["coord"])
+        assert len(s["feat_t1"]) == len(s["coord_t1"])
+        # After joint-min shift + jitter + optional dropout, min cannot go below -jitter_clip
+        joint_min = torch.cat([s["coord"], s["coord_t1"]], dim=0).min(dim=0).values
+        assert (joint_min >= -0.051).all()
+
+    # Without jitter/dropout, geometric augs re-normalise joint min back to exact 0
+    geom_only = dl.augment_cylinder(samples[0], jitter_std=0.0, point_dropout=0.0)
+    assert torch.allclose(torch.cat([geom_only["coord"], geom_only["coord_t1"]], dim=0).min(dim=0).values, torch.zeros(3), atol=1e-5)
+
+    # Deterministic across workers with same torch seed
+    def run_once(seed):
+        torch.manual_seed(seed)
+        loader = DataLoader(train, batch_size=2, collate_fn=dl.collate, num_workers=2)
+        return [b["coord"].clone() for b in loader]
+
+    r1, r2 = run_once(7), run_once(7)
+    assert all(torch.equal(a, b) for a, b in zip(r1, r2))
+
+
+def test_augment_cylinder_handles_empty_date1(folder):
+    tile = dl.dataset.load_tile(folder / "a.npz")
+    sample = dl.dataset.cut_cylinder(tile, (190.0, 75.0), radius=20.0)
+    assert len(sample["coord_t1"]) == 0 and len(sample["coord"]) > 0
+    aug = dl.augment_cylinder(sample)
+    assert len(aug["coord_t1"]) == 0 and len(aug["coord"]) > 0
+    assert aug["coord"].dtype == torch.float32
+
+
+def test_predict_return_scores_and_iris_centre_mode(folder):
+    torch.manual_seed(0)
+    model = SmallModel(n_classes=3)
+    for mode in ("lattice", "iris"):
+        test = dl.TestCylinders(folder / "a.npz", radius=50, step=25, centre_mode=mode)
+        pred_only = dl.predict(model, test, n_classes=3, batch_size=4)
+        pred, mean_scores, counts = dl.predict(model, test, n_classes=3, batch_size=4, return_scores=True)
+        assert torch.equal(pred, pred_only)
+        assert mean_scores.shape == (5000, 3) and counts.shape == (5000,)
+        has = counts > 0
+        assert has.any()
+        assert torch.equal(mean_scores[has].argmax(dim=1), pred[has])
+        assert (mean_scores[has] <= 1e-5).all()  # log-probabilities are <= 0
