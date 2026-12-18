@@ -12,10 +12,11 @@ from scipy.spatial import cKDTree
 from torch.utils.data import DataLoader, Dataset
 
 HF_USER = "modyybiick"
-REPOS = {"urb3dcd_v2": "urb3dcd-v2-1m-tiles", "klagenfurt": "klagenfurt-1m-tiles"}
+REPOS = {"urb3dcd_v2": "urb3dcd-v2-1m-tiles", "klagenfurt": "klagenfurt-1m-tiles",
+         "klagenfurt_voxel": "klagenfurt-voxel-tiles"}
 
 # Labels that mean "this date-2 point was not there at date 1": the score both datasets share.
-ADDED = {"urb3dcd_v2": [1, 3, 4, 6], "klagenfurt": [1]}
+ADDED = {"urb3dcd_v2": [1, 3, 4, 6], "klagenfurt": [1], "klagenfurt_voxel": [1]}
 
 
 def download(name):

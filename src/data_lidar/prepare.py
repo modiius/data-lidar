@@ -85,8 +85,24 @@ def density(xyz):
     return len(xyz) / (len(cells) * 25)
 
 
-def save_tile(path, date1, date2, label_names):
-    """Save one pair of clouds, each given as (xyz, labels), as an .npz tile."""
+def thin_voxel(xyz, labels, target, n_labels, low=GRID_SIZE, high=4 * GRID_SIZE, tolerance=0.005):
+    """Grid-subsample again with the voxel size that gives `target` points per m² (see `density`).
+
+    Unlike random thinning, this keeps the points evenly spaced, as in a simulated scan. The size is
+    found by bisection: larger voxels, fewer points. Returns (xyz, labels, voxel size).
+    """
+    for _ in range(30):
+        size = (low + high) / 2
+        thin_xyz, thin_labels = grid_subsample([(xyz, labels)], size, n_labels)
+        ratio = density(thin_xyz) / target
+        if abs(ratio - 1) < tolerance:
+            break
+        low, high = (size, high) if ratio > 1 else (low, size)
+    return thin_xyz, thin_labels, size
+
+
+def save_tile(path, date1, date2, label_names, **extra):
+    """Save one pair of clouds, each given as (xyz, labels), as an .npz tile. `extra` arrays are saved too."""
     (xyz1, labels1), (xyz2, labels2) = date1, date2
     # float32 is only precise for small numbers, so store metres from a shared origin
     origin = np.floor(np.minimum(xyz1.min(axis=0), xyz2.min(axis=0)))
@@ -95,7 +111,7 @@ def save_tile(path, date1, date2, label_names):
         path,
         coord=(xyz2 - origin).astype(np.float32), segment=labels2.astype(np.int8),
         coord_t1=(xyz1 - origin).astype(np.float32), segment_t1=labels1.astype(np.int8),
-        origin=origin, label_names=label_names, grid_size=GRID_SIZE)
+        origin=origin, label_names=label_names, grid_size=GRID_SIZE, **extra)
     print(path, len(xyz1), len(xyz2), flush=True)
 
 
@@ -114,18 +130,37 @@ def build_urb3dcd(zip_path, out):
                 save_tile(out / split / f"{scene}.npz", date1, date2, URB3DCD_LABELS)
 
 
-def build_klagenfurt(zip_path, out, urb3dcd):
-    """Build the Klagenfurt tiles, thinned to the point density of the Urb3DCD test tiles in `urb3dcd`."""
+def read_klagenfurt(zip_path):
+    """Return [(xyz, labels) of date 1, (xyz, labels) of date 2] on the 1 m grid. Slow: about 700 M points."""
+    with zipfile.ZipFile(zip_path) as zip_file:
+        return [grid_subsample(read_ply(zip_file, f"Klagenfurt/pair01/pointCloud{number}.ply", "cd_type"),
+                               GRID_SIZE, len(KLAGENFURT_LABELS)) for number in (0, 1)]
+
+
+def build_klagenfurt(zip_path, out, urb3dcd, thinning="random", grid=None):
+    """Build the Klagenfurt tiles, thinned to the point density of the Urb3DCD test tiles in `urb3dcd`.
+
+    thinning: "random" keeps each point with the same chance (the published klagenfurt-1m-tiles);
+        "voxel" grid-subsamples again with a larger voxel, so the points stay evenly spaced.
+    grid: the result of `read_klagenfurt`, to build both versions from one reading of the zip.
+    """
     urb_tiles = [np.load(path) for path in (urb3dcd / "Test").glob("*.npz")]
     rng = np.random.default_rng(0)
-    dates = []
-    with zipfile.ZipFile(zip_path) as zip_file:
-        for number, coord in [(0, "coord_t1"), (1, "coord")]:
-            chunks = read_ply(zip_file, f"Klagenfurt/pair01/pointCloud{number}.ply", "cd_type")
-            xyz, labels = grid_subsample(chunks, GRID_SIZE, len(KLAGENFURT_LABELS))
-            target = np.mean([density(tile[coord]) for tile in urb_tiles])
+    dates, extra = [], {}
+    for (xyz, labels), coord in zip(grid or read_klagenfurt(zip_path), ["coord_t1", "coord"]):
+        target = np.mean([density(tile[coord]) for tile in urb_tiles])
+        if thinning == "random":
             keep = rng.random(len(xyz)) < target / density(xyz)
             dates.append((xyz[keep], labels[keep]))
+        elif thinning == "voxel":
+            xyz, labels, size = thin_voxel(xyz, labels, target, len(KLAGENFURT_LABELS))
+            dates.append((xyz, labels))
+            extra.setdefault("voxel_size", []).append(size)  # date 1, date 2
+            print(f"{coord}: voxel size {size:.3f} m, {len(xyz):,} points", flush=True)
+        else:
+            raise ValueError(f"thinning must be 'random' or 'voxel', not {thinning!r}")
+    if extra:
+        extra = {"thinning": thinning, "voxel_size": np.array(extra["voxel_size"])}
 
     # Tiles of 1036 x 758 m, the size of an Urb3DCD test tile. West is for tuning, the rest for testing.
     for column, column_name in [(-1, "west"), (0, "centre"), (1, "east")]:
@@ -137,10 +172,12 @@ def build_klagenfurt(zip_path, out, urb3dcd):
                 tile.append((xyz[inside], labels[inside]))
             if min(len(xyz) for xyz, _ in tile) >= 10_000:  # skip tiles at the edge with little data
                 split = "Val" if column_name == "west" else "Test"
-                save_tile(out / split / f"{column_name}_{row_name}.npz", *tile, KLAGENFURT_LABELS)
+                save_tile(out / split / f"{column_name}_{row_name}.npz", *tile, KLAGENFURT_LABELS, **extra)
 
 
 if __name__ == "__main__":
     urb3dcd_zip, klagenfurt_zip, out = map(Path, sys.argv[1:])
     build_urb3dcd(urb3dcd_zip, out / "urb3dcd_v2")
-    build_klagenfurt(klagenfurt_zip, out / "klagenfurt", out / "urb3dcd_v2")
+    grid = read_klagenfurt(klagenfurt_zip)  # read the big zip once for both versions
+    build_klagenfurt(klagenfurt_zip, out / "klagenfurt", out / "urb3dcd_v2", "random", grid)
+    build_klagenfurt(klagenfurt_zip, out / "klagenfurt_voxel", out / "urb3dcd_v2", "voxel", grid)

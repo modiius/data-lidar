@@ -1,6 +1,7 @@
 import zipfile
 
 import numpy as np
+import pytest
 
 from data_lidar import prepare
 
@@ -81,3 +82,40 @@ def test_build_both_datasets(tmp_path):
     assert tile["coord"].dtype == np.float32 and tile["segment"].dtype == np.int8
     assert np.array_equal(tile["origin"], [1380, 1200, 440])
     assert np.isclose(prepare.density(tile["coord"]), prepare.density(urb["coord"]), rtol=0.02)
+
+
+def test_thin_voxel_reaches_the_target_density():
+    rng = np.random.default_rng(0)
+    xyz = np.column_stack([rng.uniform(0, 200, (40_000, 2)), rng.uniform(0, 1, 40_000)])  # 1 point per m2
+    labels = (xyz[:, 0] > 100).astype(int)
+    thin_xyz, thin_labels, size = prepare.thin_voxel(xyz, labels, 0.25, 2)
+    assert abs(prepare.density(thin_xyz) / 0.25 - 1) < 0.005
+    assert 1.5 < size < 2.5  # about one point per 2 x 2 m
+    assert set(thin_labels) == {0, 1}
+    # evenly spaced: almost no point has a neighbour much closer than the voxel size
+    from scipy.spatial import cKDTree
+    distance = cKDTree(thin_xyz[:, :2]).query(thin_xyz[:, :2], k=2)[0][:, 1]
+    assert np.mean(distance < size / 4) < 0.02
+
+
+def test_build_klagenfurt_voxel(tmp_path):
+    rng = np.random.default_rng(0)
+    lyon = np.column_stack([rng.uniform(0, 300, (20_000, 2)) + 1_800_000, np.full(20_000, 170)])
+    x, y = np.meshgrid(np.arange(1380, 1780), np.arange(1200, 1600))
+    klagenfurt = np.column_stack([x.ravel(), y.ravel(), np.full(x.size, 440)])
+    with zipfile.ZipFile(tmp_path / "u.zip", "w") as zip_file:
+        for number in (0, 1):
+            add_ply(zip_file, f"data/1-Lidar05/Test/LyonS/pointCloud{number}.ply", lyon, number)
+    with zipfile.ZipFile(tmp_path / "k.zip", "w") as zip_file:
+        for number in (0, 1):
+            add_ply(zip_file, f"Klagenfurt/pair01/pointCloud{number}.ply", klagenfurt, number, "cd_type", "<")
+    prepare.build_urb3dcd(tmp_path / "u.zip", tmp_path / "urb")
+    grid = prepare.read_klagenfurt(tmp_path / "k.zip")
+    prepare.build_klagenfurt(None, tmp_path / "klag", tmp_path / "urb", "voxel", grid)
+
+    tile = np.load(tmp_path / "klag/Test/centre_north.npz")
+    target = prepare.density(np.load(tmp_path / "urb/Test/LyonS.npz")["coord"])
+    assert str(tile["thinning"]) == "voxel" and tile["voxel_size"].shape == (2,)
+    assert abs(prepare.density(tile["coord"]) / target - 1) < 0.05
+    with pytest.raises(ValueError):
+        prepare.build_klagenfurt(None, tmp_path / "x", tmp_path / "urb", "nearest", grid)

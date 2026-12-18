@@ -1,14 +1,19 @@
 # data-lidar
 
 Pairs of airborne LiDAR point clouds (date 1 and date 2) for change detection, ready for PyTorch.
-One dataset is simulated, the other is real, and both have the same format:
+One dataset is simulated, the other is real (in two versions), and all have the same format:
 
 | Name | Data | Tiles | Labels of date 2 |
 |---|---|---|---|
 | `urb3dcd_v2` | Urb3DCD-V2, simulated LiDAR of Lyon | 10 Train, 2 Val, 3 Test | 7 classes |
-| `klagenfurt` | MultiChange3D, real LiDAR of Klagenfurt | 2 Val, 6 Test | unchanged, changed |
+| `klagenfurt` | MultiChange3D, real LiDAR of Klagenfurt, thinned at random | 2 Val, 6 Test | unchanged, changed |
+| `klagenfurt_voxel` | the same, thinned with a larger voxel grid | 2 Val, 6 Test | unchanged, changed |
 
 So a model can be trained on simulated data and tested on real data.
+
+Both Klagenfurt versions have the point density of Urb3DCD. `klagenfurt` keeps random points, so the spacing between
+points is uneven: some close pairs, some gaps. `klagenfurt_voxel` keeps one point per voxel of about 2 m, so the points
+are evenly spaced, like the simulated scans. Small changes may shrink or vanish in the larger voxels.
 
 ## Install
 
@@ -52,7 +57,7 @@ The model gets a batch (see below) and must return one row of scores per date-2 
 `n_classes` belongs to the training data: 7 for a model trained on Urb3DCD, also when you test it on Klagenfurt.
 
 The two datasets have different labels. What they share is "this date-2 point was not there at date 1".
-`ADDED` lists the labels that mean this: `{"urb3dcd_v2": [1, 3, 4, 6], "klagenfurt": [1]}`.
+`ADDED` lists the labels that mean this: `{"urb3dcd_v2": [1, 3, 4, 6], "klagenfurt": [1], "klagenfurt_voxel": [1]}`.
 
 ## Batch format
 
@@ -94,10 +99,12 @@ and the "Airborne LiDAR, City" scene from [MultiChange3D](https://github.com/3DO
 python -m data_lidar.prepare Urb3DCD_V2.zip Klagenfurt.zip OUT
 ```
 
-This takes about 11 minutes and 2.5 GB of memory. What it does:
+This takes about 16 minutes and 2.5 GB of memory. What it does:
 
 1. Keep one point per 1 m voxel: the mean position and the most common label.
-2. Klagenfurt is much denser than Urb3DCD. Remove random points until each date has the density of the Urb3DCD test tiles.
+2. Klagenfurt is much denser than Urb3DCD. Bring each date to the density of the Urb3DCD test tiles, in two ways:
+   `klagenfurt` removes random points; `klagenfurt_voxel` keeps one point per voxel again, with the voxel size
+   (found by bisection, about 2 m) that gives that density. Its tiles store the size of each date as `voxel_size`.
 3. Cut Klagenfurt into tiles of 1036 x 758 m, the size of an Urb3DCD test tile. The west is `Val`, the rest is `Test`.
 
 ## Upload the tiles
@@ -108,6 +115,8 @@ hf upload USER/urb3dcd-v2-1m-tiles OUT/urb3dcd_v2 . --repo-type dataset
 hf upload USER/urb3dcd-v2-1m-tiles cards/urb3dcd_v2.md README.md --repo-type dataset
 hf upload USER/klagenfurt-1m-tiles OUT/klagenfurt . --repo-type dataset
 hf upload USER/klagenfurt-1m-tiles cards/klagenfurt.md README.md --repo-type dataset
+hf upload USER/klagenfurt-voxel-tiles OUT/klagenfurt_voxel . --repo-type dataset
+hf upload USER/klagenfurt-voxel-tiles cards/klagenfurt_voxel.md README.md --repo-type dataset
 ```
 
 Then set `HF_USER` in `src/data_lidar/dataset.py` to the same user name.
@@ -125,13 +134,13 @@ built on Torch-Points3D. Links to the exact lines are above each function.
 | `TestCylinders` | adapted from the original `_prepare_centers` and `get`; the regular 2D lattice of centres is new |
 | `TrainCylinders` | adapted from the original `_prepare_centers` and `_get_random`; random numbers from torch |
 | `predict` | adapted from the voting in the original `Urb3DCDTracker` |
-| `density` and the thinning, Klagenfurt tiles, tile format, `collate`, `download` | new |
+| `density`, both thinnings (`thin_voxel` reuses `grid_subsample`), Klagenfurt tiles, tile format, `collate`, `download` | new |
 
 ## Licences
 
 - New code: MIT. Adapted code: BSD, Copyright (c) 2020, Principia Labs Ltd. Both texts are in `LICENSE`.
 - Urb3DCD-V2 and our tiles of it: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-- MultiChange3D and our Klagenfurt tiles: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), so no commercial use.
+- MultiChange3D and both versions of our Klagenfurt tiles: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), so no commercial use.
 
 ## Please cite
 
